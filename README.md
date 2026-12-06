@@ -41,6 +41,23 @@ Measured on 2026-12-06:
 - 4 inputs appear twice: a Wycheproof case without a context and the same case with an explicitly empty context encode
   the same bytes here (for example tcId 1 and tcId 2).
 
+## EIP-8051 — the pseudocode does not verify the EIP's own test vectors
+
+[EIP-8051](https://github.com/ethereum/EIPs/blob/master/EIPS/eip-8051.md) (Draft; text last changed 2026-02-06,
+commit 1ccf659) gives `VERIFY_MLDSA` with `μ = shake_256(tr+message).extract(64)`: the FIPS 204 internal verification
+(Algorithm 8) on the bare message. Its test file `assets/eip-8051/mldsa_nist.rsp` (git blob 58d229c) holds 100
+ML-DSA-44 signatures made with the external interface (Algorithm 3, M′ = 0x00 ‖ len(ctx) ‖ ctx ‖ M) and an empty
+context. Measured on 2026-12-06 with `tools/check_eip8051.py`:
+
+| Reading | pyca/cryptography 50.0.2 | dilithium-py 1.5.1 |
+|---|---|---|
+| FIPS 204 Algorithm 3, empty context | 100 of 100 | 100 of 100 |
+| Algorithm 8 on the bare message (the EIP's pseudocode) | — | 0 of 100 |
+| Positive control: one signature byte flipped, accepted | — | 0 of 100 |
+
+An implementation written from the pseudocode rejects every vector the EIP points to; written to FIPS 204's external
+interface, it accepts them. Either the pseudocode or the vectors would need to change for the two to agree.
+
 ## Arc — PQ Signature Verify precompile (USDC's chain, Circle)
 
 `vectors/arc/arc-slh-dsa-sha2-128s.json`: 28 calls to `0x1800000000000000000000000000000000000004`,

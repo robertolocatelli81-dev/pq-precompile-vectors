@@ -18,3 +18,8 @@ You are solely responsible for determining the appropriateness of using and dist
 
 2. Project Wycheproof (C2SP/wycheproof), testvectors_v1/mldsa_{44,65,87}_verify_test.json, commit
    c0cfeee0654850a5f407628a00381e6e685227cd. Licensed under the Apache License, Version 2.0.
+
+3. circlefin/arc-node (Apache-2.0), commit 69280c041718ae59a638fb4dd5744e70a12cf5b0: the behaviour encoded in
+   vectors/arc/ (lengths, revert reasons, gas, interface) was read from crates/pq-precompile/src/lib.rs and
+   contracts/src/pq/IPQ.sol. No code of it is included here.
+4. NIST ACVP-Server SLH-DSA-keyGen-FIPS205 and SLH-DSA-sigVer-FIPS205 at the commit given in 1 (same notice).

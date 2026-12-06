@@ -41,6 +41,30 @@ Measured on 2026-12-06:
 - 4 inputs appear twice: a Wycheproof case without a context and the same case with an explicitly empty context encode
   the same bytes here (for example tcId 1 and tcId 2).
 
+## Arc — PQ Signature Verify precompile (USDC's chain, Circle)
+
+`vectors/arc/arc-slh-dsa-sha2-128s.json`: 28 calls to `0x1800000000000000000000000000000000000004`,
+`verifySlhDsaSha2128s(bytes vk, bytes message, bytes sig) returns (bool)`, selector `0xbf4db8ba`, as calldata with
+the expected return data, or the expected revert data and reason.
+
+What the precompile does was read from its source, circlefin/arc-node (Apache-2.0) at commit 69280c0,
+`crates/pq-precompile/src/lib.rs`: a key of 32 and a signature of 7856 bytes, otherwise a revert ("Invalid verifying key
+length", "Invalid signature length"), not a `false`; verification by the RustCrypto `slh-dsa` crate 0.2.0-rc.5 (the
+checksum of the downloaded crate equals the one in arc-node's Cargo.lock) through its `Verifier` trait, which is FIPS
+205 `slh_verify`, external, pure, with an empty context; gas 230 000 + 6 per 32-byte word of message.
+
+Vectors: the only NIST ACVP `SLH-DSA-sigVer-FIPS205` case for SHA2-128s with the external pure interface and an empty
+context (1 of 42 SHA2-128s cases: 13 carry a context, 14 are pre-hash, 14 internal); 10 valid signatures (messages of 0,
+1, 31, 32, 33, 63, 64, 65, 100, 1000 bytes; key from ACVP SLH-DSA-keyGen-FIPS205; deterministic signing, so every run
+gives the same bytes); one bit flipped in R, in the FORS and hypertree parts and in each half of the key; signatures
+made under another FIPS 205 interface (a non-empty context, the internal interface, HashSLH-DSA with SHA-256), which
+must not verify; four wrong lengths. Every verdict is computed by the Python package SLH-DSA 0.2.5 and by a Rust
+program on slh-dsa 0.2.0-rc.5, which agree on all 24 that reach verification; the selector is computed by both
+(Keccak-256 written in `tools/build_arc_slhdsa.py`, and the `sha3` crate). With the Python side given a wrong context
+the build stops at the first valid vector.
+
+Not measured: these calls against an Arc node; the ABI decoder of the precompile was not run.
+
 ## Reproduce
 
 ```
@@ -49,6 +73,8 @@ v/bin/python tools/build_eip8355.py <ACVP-Server>/gen-val/json-files/ML-DSA-sigV
 ```
 
 ACVP-Server at c719d09ba78c58c8a2083f0967c23fafb2e088bc, Wycheproof at c0cfeee0654850a5f407628a00381e6e685227cd.
+Arc: `tools/build_arc_slhdsa.py <ACVP SLH-DSA-keyGen-FIPS205> <ACVP SLH-DSA-sigVer-FIPS205> <rust verifier> out <acvp commit> <arc-node commit>`,
+with the Python package SLH-DSA 0.2.5 (LGPL-3.0, used as a tool, not included) and a Rust verifier built on slh-dsa 0.2.0-rc.5 (`tools/rsverify/`).
 The EVM cases are re-signed on every run (hedged signing), so their bytes differ from run to run; every other vector
 is the same.
 

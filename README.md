@@ -63,7 +63,10 @@ program on slh-dsa 0.2.0-rc.5, which agree on all 24 that reach verification; th
 (Keccak-256 written in `tools/build_arc_slhdsa.py`, and the `sha3` crate). With the Python side given a wrong context
 the build stops at the first valid vector.
 
-Not measured: these calls against an Arc node; the ABI decoder of the precompile was not run.
+Measured against Arc mainnet on 2026-12-06 (`tools/check_arc_rpc.py`, read-only `eth_call` to Circle's public
+endpoint `https://rpc.mainnet.arc.io`, no transaction): the node returns the expected return data or revert data for
+28 of 28 vectors; an empty call reverts with "Input too short", as the source says. Positive control: with one expected
+value flipped, the check reports that vector as a difference. Gas was not measured on the node.
 
 ## Reproduce
 

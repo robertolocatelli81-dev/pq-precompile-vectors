@@ -1,0 +1,20 @@
+pq-precompile-vectors
+Copyright 2026 Roberto Locatelli. The code in tools/ is licensed under the Apache License, Version 2.0 (LICENSE).
+
+The files in vectors/ are derived from two third-party test-vector sets. Changes made (2026-12-06): only the cases
+with an empty ML-DSA context and the external, pure interface were kept; each case was re-encoded as the EIP-8355
+precompile input pubkey || signature || message; the expected 32-byte output and the gas were computed with the
+semantics of EIP-8355 and checked with two implementations (pyca/cryptography, dilithium-py); EVM-specific cases
+were added. Nothing else was changed.
+
+1. NIST ACVP-Server, gen-val/json-files/ML-DSA-sigVer-FIPS204, commit c719d09ba78c58c8a2083f0967c23fafb2e088bc.
+   Source: the National Institute of Standards and Technology (NIST). Its notice, kept intact:
+
+NIST-developed software is provided by NIST as a public service. You may use, copy, and distribute copies of the software in any medium, provided that you keep intact this entire notice. You may improve, modify, and create derivative works of the software or any portion of the software, and you may copy and distribute such modifications or works. Modified works should carry a notice stating that you changed the software and should note the date and nature of any such change. Please explicitly acknowledge the National Institute of Standards and Technology as the source of the software. 
+
+NIST-developed software is expressly provided "AS IS." NIST MAKES NO WARRANTY OF ANY KIND, EXPRESS, IMPLIED, IN FACT, OR ARISING BY OPERATION OF LAW, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTY OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND DATA ACCURACY. NIST NEITHER REPRESENTS NOR WARRANTS THAT THE OPERATION OF THE SOFTWARE WILL BE UNINTERRUPTED OR ERROR-FREE, OR THAT ANY DEFECTS WILL BE CORRECTED. NIST DOES NOT WARRANT OR MAKE ANY REPRESENTATIONS REGARDING THE USE OF THE SOFTWARE OR THE RESULTS THEREOF, INCLUDING BUT NOT LIMITED TO THE CORRECTNESS, ACCURACY, RELIABILITY, OR USEFULNESS OF THE SOFTWARE.
+
+You are solely responsible for determining the appropriateness of using and distributing the software and you assume all risks associated with its use, including but not limited to the risks and costs of program errors, compliance with applicable laws, damage to or loss of data, programs or equipment, and the unavailability or interruption of operation. This software is not intended to be used in any situation where a failure could cause risk of injury or damage to property. The software developed by NIST employees is not subject to copyright protection within the United States.
+
+2. Project Wycheproof (C2SP/wycheproof), testvectors_v1/mldsa_{44,65,87}_verify_test.json, commit
+   c0cfeee0654850a5f407628a00381e6e685227cd. Licensed under the Apache License, Version 2.0.

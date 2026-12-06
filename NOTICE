@@ -1,11 +1,20 @@
 pq-precompile-vectors
 Copyright 2026 Roberto Locatelli. The code in tools/ is licensed under the Apache License, Version 2.0 (LICENSE).
 
-The files in vectors/ are derived from two third-party test-vector sets. Changes made (2026-12-06): only the cases
-with an empty ML-DSA context and the external, pure interface were kept; each case was re-encoded as the EIP-8355
-precompile input pubkey || signature || message; the expected 32-byte output and the gas were computed with the
-semantics of EIP-8355 and checked with two implementations (pyca/cryptography, dilithium-py); EVM-specific cases
-were added. Nothing else was changed.
+The files in vectors/ are derived from third-party test-vector sets (1, 2 and 4 below) and encode behaviour read from
+third-party source code (3). Changes made (2026-12-06):
+
+- vectors/eip-8355/: only the cases with an empty ML-DSA context and the external, pure interface were kept; each
+  case was re-encoded as the EIP-8355 precompile input pubkey || signature || message; the expected 32-byte output
+  and the gas were computed with the semantics of EIP-8355 and checked with two implementations (pyca/cryptography,
+  dilithium-py); EVM-specific cases, signed here, were added.
+- vectors/arc/: of the SLH-DSA sigVer set, the one SLH-DSA-SHA2-128s case with the external, pure interface and an
+  empty context was kept and re-encoded as ABI calldata for Arc's precompile; one SLH-DSA-SHA2-128s key pair of the
+  keyGen set was used to sign new messages here; cases with altered signatures, keys, messages and lengths were added;
+  the expected return or revert data and the gas were computed from the behaviour in 3 and checked with two
+  implementations (the Python package SLH-DSA, the Rust crate slh-dsa).
+
+Nothing else was changed.
 
 1. NIST ACVP-Server, gen-val/json-files/ML-DSA-sigVer-FIPS204, commit c719d09ba78c58c8a2083f0967c23fafb2e088bc.
    Source: the National Institute of Standards and Technology (NIST). Its notice, kept intact:
@@ -22,4 +31,5 @@ You are solely responsible for determining the appropriateness of using and dist
 3. circlefin/arc-node (Apache-2.0), commit 69280c041718ae59a638fb4dd5744e70a12cf5b0: the behaviour encoded in
    vectors/arc/ (lengths, revert reasons, gas, interface) was read from crates/pq-precompile/src/lib.rs and
    contracts/src/pq/IPQ.sol. No code of it is included here.
-4. NIST ACVP-Server SLH-DSA-keyGen-FIPS205 and SLH-DSA-sigVer-FIPS205 at the commit given in 1 (same notice).
+4. NIST ACVP-Server, gen-val/json-files/SLH-DSA-keyGen-FIPS205 and SLH-DSA-sigVer-FIPS205, at the commit given in 1.
+   Source: the National Institute of Standards and Technology (NIST); the notice in 1 applies.

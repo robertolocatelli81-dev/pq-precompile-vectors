@@ -13,7 +13,9 @@ from dilithium_py.ml_dsa import ML_DSA_44
 
 def records(path):
     cur = {}
-    for line in open(path):
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    for line in lines:
         if "=" in line:
             k, v = (x.strip() for x in line.split("=", 1))
             cur[k] = v
@@ -31,7 +33,7 @@ def pyca(pk, msg, sig):
 
 
 def main(path):
-    n = ext_d = ext_p = internal = flipped = 0
+    n = ext_d = ext_p = internal = prefixed = flipped = 0
     for r in records(path):
         pk, msg, sm = bytes.fromhex(r["pk"]), bytes.fromhex(r["msg"]), bytes.fromhex(r["sm"])
         assert sm.endswith(msg) and int(r["mlen"]) == len(msg)
@@ -40,14 +42,22 @@ def main(path):
         ext_d += ML_DSA_44.verify(pk, msg, sig, ctx=b"")
         ext_p += pyca(pk, msg, sig)
         internal += ML_DSA_44._verify_internal(pk, msg, sig)       # the EIP's pseudocode: mu = H(tr || message)
+        prefixed += ML_DSA_44._verify_internal(pk, b"\x00\x00" + msg, sig)   # the same, on M' = 0x00 || 0x00 || msg
         bad = bytearray(sig)
         bad[5] ^= 1
         flipped += ML_DSA_44.verify(pk, msg, bytes(bad), ctx=b"")
     print(f"records {n}")
     print(f"FIPS 204 Algorithm 3, empty context: dilithium-py {ext_d}, pyca/cryptography {ext_p}")
     print(f"FIPS 204 Algorithm 8 on the bare message (the EIP pseudocode): {internal}")
+    print(f"FIPS 204 Algorithm 8 on 0x00 0x00 || message: {prefixed}")
     print(f"positive control, one byte of the signature flipped, accepted: {flipped}")
+    # positive control for the 0: the Algorithm 8 reading must be able to accept (a signature made with the internal interface)
+    pk, sk = ML_DSA_44.key_derive(bytes(32))
+    own = ML_DSA_44._sign_internal(sk, b"control", bytes(32))
+    print(f"positive control, Algorithm 8 accepts a signature made with the internal interface: {ML_DSA_44._verify_internal(pk, b'control', own)}")
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: check_eip8051.py <mldsa_nist.rsp>")
     main(sys.argv[1])

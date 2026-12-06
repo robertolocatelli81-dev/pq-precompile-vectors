@@ -98,12 +98,29 @@ class Rust:
         return r.stdout.split()
 
 
+def check_selector(rust_selector):
+    if rust_selector != SELECTOR.hex():
+        raise SystemExit(f"selector: Rust {rust_selector} != Python {SELECTOR.hex()}")
+
+
+def agree(py, r, want, name):
+    """Stops the build unless the Rust answer is a verdict equal to the Python one, and to the case's label if any."""
+    if r not in ("0", "1") or (r == "1") != py:
+        raise SystemExit(f"DISAGREEMENT python={py} rust={r}: {name}")
+    if want is not None and want != py:
+        raise SystemExit(f"EXPECTATION python/rust={py}, case says {want}: {name}")
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def main(keygen_dir, sigver_dir, rust_exe, out, acvp_commit, arc_commit):
     rust = Rust(rust_exe)
-    if rust.selector != SELECTOR.hex():
-        raise SystemExit(f"selector: Rust {rust.selector} != Python {SELECTOR.hex()}")
-    kp = json.load(open(os.path.join(keygen_dir, "prompt.json")))
-    ke = {(g["tgId"], t["tcId"]): t for g in json.load(open(os.path.join(keygen_dir, "expectedResults.json")))["testGroups"]
+    check_selector(rust.selector)
+    kp = load(os.path.join(keygen_dir, "prompt.json"))
+    ke = {(g["tgId"], t["tcId"]): t for g in load(os.path.join(keygen_dir, "expectedResults.json"))["testGroups"]
           for t in g["tests"]}
     g = next(g for g in kp["testGroups"] if g["parameterSet"] == "SLH-DSA-SHA2-128s")
     key = ke[(g["tgId"], g["tests"][0]["tcId"])]
@@ -112,8 +129,8 @@ def main(keygen_dir, sigver_dir, rust_exe, out, acvp_commit, arc_commit):
     pk = PublicKey.from_digest(vk, sha2_128s)
     cases = []   # (name, source, vk, msg, sig, expected verdict or None for "compute", revert message or None)
     # 1. NIST ACVP sigVer: external, pure, empty context (the precompile's interface)
-    sp = json.load(open(os.path.join(sigver_dir, "prompt.json")))
-    se = {(g["tgId"], t["tcId"]): t["testPassed"] for g in json.load(open(os.path.join(sigver_dir, "expectedResults.json")))["testGroups"]
+    sp = load(os.path.join(sigver_dir, "prompt.json"))
+    se = {(g["tgId"], t["tcId"]): t["testPassed"] for g in load(os.path.join(sigver_dir, "expectedResults.json"))["testGroups"]
           for t in g["tests"]}
     for g2 in sp["testGroups"]:
         if g2["parameterSet"] != "SLH-DSA-SHA2-128s" or g2["signatureInterface"] != "external" or g2.get("preHash") != "pure":
@@ -167,12 +184,8 @@ def main(keygen_dir, sigver_dir, rust_exe, out, acvp_commit, arc_commit):
             vs.append({"name": name, "source": src, "calldata": call.hex(), "expected": "revert",
                        "revert_data": revert_data(why).hex(), "revert_reason": why})
             continue
-        py = PublicKey.from_digest(v, sha2_128s).verify_pure(m, s) if len(v) == VK_LEN else False
-        r = next(it)
-        if r not in ("0", "1") or (r == "1") != py:
-            raise SystemExit(f"DISAGREEMENT python={py} rust={r}: {name}")
-        if want is not None and want != py:
-            raise SystemExit(f"EXPECTATION python/rust={py}, case says {want}: {name}")
+        py = bool(PublicKey.from_digest(v, sha2_128s).verify_pure(m, s))
+        agree(py, next(it), want, name)
         vs.append({"name": name, "source": src, "calldata": call.hex(), "expected": "return",
                    "return_data": (1 if py else 0).to_bytes(32, "big").hex(), "gas": BASE_GAS + WORD_GAS * math.ceil(len(m) / 32)})
     doc = {"system": "Arc PQ Signature Verify precompile", "address": "0x1800000000000000000000000000000000000004",
@@ -193,4 +206,7 @@ def main(keygen_dir, sigver_dir, rust_exe, out, acvp_commit, arc_commit):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 7:
+        raise SystemExit("usage: build_arc_slhdsa.py <ACVP SLH-DSA-keyGen-FIPS205 dir> <ACVP SLH-DSA-sigVer-FIPS205 dir> "
+                         "<rust verifier> <out dir> <acvp commit> <arc-node commit>")
     main(*sys.argv[1:7])

@@ -5,6 +5,9 @@ asks for: the NIST ACVP ML-DSA-sigVer-FIPS204 cases and the Wycheproof mldsa_{44
 context, re-encoded as the precompile input pubkey || signature || message, plus the EVM-specific cases (empty
 message, messages around 32-byte words, inputs one byte short of and one byte over the minimum).
 
+The EVM cases are signed by dilithium-py with the deterministic variant of FIPS 204 (rnd = 0), from a key derived from a
+fixed seed: every run writes the same bytes.
+
 Every vector's expected output is COMPUTED with the semantics of EIP-8355 (fixed field lengths, FIPS 204 ML-DSA.Verify
 with ctx = "") by two independent implementations, pyca/cryptography and dilithium-py, and compared with the label
 of the source. Any disagreement is reported and stops the build.
@@ -59,10 +62,28 @@ def vector(p, name, source, data: bytes, label):
             "expected": OK if a else FAIL, "gas": gas(p, len(data))}
 
 
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+# positive control inside the build: the encoder must reproduce the two cases EIP-8355 publishes (Test Cases, cases 1
+# and 2: Wycheproof mldsa_44 group 1, tcId 1 and 8), by the SHA-256 of the input, the output and the gas
+PUBLISHED = {1: ("872ee5f073e71700e7f355e5e086cf380127390a6b5d0cc3e5912f42db4f25ae", OK, 6506),
+             8: ("56d2be7f5895ade316de20f76b4fa7138f8e232fd59fda6ba5faf879ed63b0cd", FAIL, 6506)}
+
+
+def check_published(vs):
+    for tc, want in PUBLISHED.items():
+        got = [(v["input_sha256"], v["expected"], v["gas"]) for v in vs if v["name"].startswith(f"wycheproof tc{tc} ")]
+        if got != [want]:
+            raise SystemExit(f"PUBLISHED CASE tcId {tc}: EIP-8355 gives {want}, this build gives {got}")
+
+
 def main(acvp_dir, wyche_dir, out, acvp_commit, wyche_commit):
-    prompt = json.load(open(os.path.join(acvp_dir, "prompt.json")))
+    prompt = load(os.path.join(acvp_dir, "prompt.json"))
     expected = {(g["tgId"], t["tcId"]): t["testPassed"]
-                for g in json.load(open(os.path.join(acvp_dir, "expectedResults.json")))["testGroups"] for t in g["tests"]}
+                for g in load(os.path.join(acvp_dir, "expectedResults.json"))["testGroups"] for t in g["tests"]}
     os.makedirs(out, exist_ok=True)
     summary = {}
     for ps, p in PARAMS.items():
@@ -80,7 +101,7 @@ def main(acvp_dir, wyche_dir, out, acvp_commit, wyche_commit):
                 data = bytes.fromhex(t["pk"]) + bytes.fromhex(t["signature"]) + bytes.fromhex(t["message"])
                 vs.append(vector(p, f"acvp tg{g['tgId']} tc{t['tcId']}", "NIST ACVP ML-DSA-sigVer-FIPS204", data,
                                  expected[(g["tgId"], t["tcId"])]))
-        w = json.load(open(os.path.join(wyche_dir, f"mldsa_{ps[-2:]}_verify_test.json")))
+        w = load(os.path.join(wyche_dir, f"mldsa_{ps[-2:]}_verify_test.json"))
         for g in w["testGroups"]:
             pk = bytes.fromhex(g["publicKey"])
             for t in g["tests"]:
@@ -95,20 +116,28 @@ def main(acvp_dir, wyche_dir, out, acvp_commit, wyche_commit):
                 vs.append(vector(p, f"wycheproof tc{t['tcId']} {t.get('comment', '')}".strip(),
                                  "Wycheproof " + ",".join(t.get("flags", [])) + ("" if exact else " (lengths reinterpreted)"),
                                  pk + sig + msg, label))
-        # EVM-specific cases listed in that note: one key from a fixed seed; signatures are hedged, the bytes are recorded
-        sk = p["priv"].from_seed_bytes(hashlib.sha256(f"eip-8355 vectors {ps}".encode()).digest())
-        pk = sk.public_key().public_bytes_raw()
+        if ps == "ML-DSA-44":
+            check_published(vs)
+        # EVM-specific cases listed in that note: one key from a fixed seed, deterministic signing (dilithium-py); the
+        # public key must be the one pyca/cryptography derives from the same seed
+        seed = hashlib.sha256(f"eip-8355 vectors {ps}".encode()).digest()
+        pk, sk = p["dpy"].key_derive(seed)
+        if pk != p["priv"].from_seed_bytes(seed).public_key().public_bytes_raw():
+            raise SystemExit(f"KEY DERIVATION differs between the two implementations: {ps}")
+
+        def sign(m):
+            return p["dpy"].sign(sk, m, ctx=b"", deterministic=True)
         for n in (0, 1, 31, 32, 33, 63, 64, 65):
             msg = bytes(range(n))
-            sig = sk.sign(msg, b"")
+            sig = sign(msg)
             vs.append(vector(p, f"evm message of {n} bytes", "EVM case", pk + sig + msg, True))
             bad = bytearray(sig)
             bad[0] ^= 1
             vs.append(vector(p, f"evm message of {n} bytes, first byte of c~ flipped", "EVM case", pk + bytes(bad) + msg, False))
-        sig0 = sk.sign(b"", b"")
+        sig0 = sign(b"")
         vs.append(vector(p, "evm input one byte short of the minimum", "EVM case", (pk + sig0)[:-1], False))
-        sig1 = sk.sign(b"\x00", b"")
-        vs.append(vector(p, "evm input one byte over the minimum (1-byte message)", "EVM case", pk + sig1 + b"\x00", True))
+        sig1 = sign(b"\xff")   # another message than the 1-byte case above, so that the input is not a repetition of it
+        vs.append(vector(p, "evm input one byte over the minimum (1-byte message)", "EVM case", pk + sig1 + b"\xff", True))
         vs.append(vector(p, "evm empty input", "EVM case", b"", False))
         doc = {"eip": "EIP-8355", "precompile": ps, "address": p["addr"], "context": "empty (ctx = \"\")",
                "sources": {"acvp": f"usnistgov/ACVP-Server@{acvp_commit} gen-val/json-files/ML-DSA-sigVer-FIPS204",
@@ -123,4 +152,7 @@ def main(acvp_dir, wyche_dir, out, acvp_commit, wyche_commit):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 6:
+        raise SystemExit("usage: build_eip8355.py <acvp ML-DSA-sigVer-FIPS204 dir> <wycheproof testvectors_v1 dir> <out dir> "
+                         "<acvp commit> <wycheproof commit>")
     main(*sys.argv[1:6])

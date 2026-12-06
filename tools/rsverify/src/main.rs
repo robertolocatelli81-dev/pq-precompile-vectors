@@ -14,7 +14,19 @@ fn main() {
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
         let f: Vec<&str> = line.split(' ').collect();
-        let (vk, msg, sig) = (hex::decode(f[0]).unwrap(), hex::decode(f[1]).unwrap(), hex::decode(f[2]).unwrap());
+        if f.len() != 3 {
+            if !line.trim().is_empty() {
+                writeln!(out, "E").unwrap();
+            }
+            continue;
+        }
+        let (vk, msg, sig) = match (hex::decode(f[0]), hex::decode(f[1]), hex::decode(f[2])) {
+            (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+            _ => {
+                writeln!(out, "E").unwrap();
+                continue;
+            }
+        };
         let r = match (VerifyingKey::<Sha2_128s>::try_from(vk.as_slice()), Signature::<Sha2_128s>::try_from(sig.as_slice())) {
             (Ok(k), Ok(s)) => if k.verify(&msg, &s).is_ok() { "1" } else { "0" },
             _ => "E",

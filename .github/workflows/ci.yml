@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+name: ci
+on:
+  push:            # every branch
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tools:           # the tests that need no cryptographic library: every Python, three systems
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: python tests/test_tools.py
+  vectors:         # the committed vectors, with the real implementations
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "3.11" }
+      - run: python -m pip install cryptography==50.0.2 dilithium-py==1.5.1 SLH-DSA==0.2.5
+      - run: python tests/test_tools.py
+      - run: python tools/verify_vectors.py eip8355 vectors/eip-8355
+      - run: cargo build --release --locked --manifest-path tools/rsverify/Cargo.toml
+      - run: python tools/verify_vectors.py arc vectors/arc/arc-slh-dsa-sha2-128s.json tools/rsverify/target/release/rsverify
+        shell: bash
+  reproduce:       # the builders write the committed files byte for byte from the pinned sources
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "3.11" }
+      - run: python -m pip install cryptography==50.0.2 dilithium-py==1.5.1 SLH-DSA==0.2.5
+      - name: sources at the pinned commits
+        run: |
+          set -eu
+          A=https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files
+          W=https://raw.githubusercontent.com/C2SP/wycheproof/c0cfeee0654850a5f407628a00381e6e685227cd/testvectors_v1
+          for d in ML-DSA-sigVer-FIPS204 SLH-DSA-keyGen-FIPS205 SLH-DSA-sigVer-FIPS205; do
+            mkdir -p "src/$d"
+            for f in prompt.json expectedResults.json; do curl -sfL -o "src/$d/$f" "$A/$d/$f"; done
+          done
+          mkdir -p src/wyche
+          for k in 44 65 87; do curl -sfL -o "src/wyche/mldsa_${k}_verify_test.json" "$W/mldsa_${k}_verify_test.json"; done
+      - run: cargo build --release --locked --manifest-path tools/rsverify/Cargo.toml
+      - run: |
+          set -eu
+          python tools/build_eip8355.py src/ML-DSA-sigVer-FIPS204 src/wyche out c719d09ba78c58c8a2083f0967c23fafb2e088bc c0cfeee0654850a5f407628a00381e6e685227cd
+          python tools/build_arc_slhdsa.py src/SLH-DSA-keyGen-FIPS205 src/SLH-DSA-sigVer-FIPS205 tools/rsverify/target/release/rsverify out c719d09ba78c58c8a2083f0967c23fafb2e088bc 69280c041718ae59a638fb4dd5744e70a12cf5b0
+          for f in ml-dsa-44.json ml-dsa-65.json ml-dsa-87.json; do cmp "out/$f" "vectors/eip-8355/$f"; done
+          cmp out/arc-slh-dsa-sha2-128s.json vectors/arc/arc-slh-dsa-sha2-128s.json
